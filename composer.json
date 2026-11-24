@@ -1,0 +1,7 @@
+{
+    "name": "gennadyterekhov/ast-php",
+    "bin": ["ast-php.php"],
+    "require": {
+        "nikic/php-parser": "^5.3"
+    }
+}
