@@ -51,7 +51,11 @@ function outputDirectory(Parser $parser, string $path, bool $includeVendor): voi
         }
     }
     ksort($paths, SORT_STRING);
+    outputFiles($parser, $paths);
+}
 
+function outputFiles(Parser $parser, array $paths): void
+{
     // Keep stdout empty until every file has been parsed and encoded.
     $output = tmpfile();
     if ($output === false) {
@@ -76,6 +80,12 @@ function outputDirectory(Parser $parser, string $path, bool $includeVendor): voi
 
 try {
     $args = array_slice($argv, 1);
+    if ($args === ['--files-from-stdin']) {
+        require __DIR__ . '/vendor/autoload.php';
+        $files = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+        outputFiles((new ParserFactory())->createForHostVersion(), array_combine($files, $files));
+        exit(0);
+    }
     $flag = array_search('--include-vendor', $args, true);
     $includeVendor = $flag !== false;
     if ($includeVendor) {
