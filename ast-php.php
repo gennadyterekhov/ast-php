@@ -32,15 +32,21 @@ function writeJson($stream, string $json): void
     }
 }
 
-function outputDirectory(Parser $parser, string $path): void
+function outputDirectory(Parser $parser, string $path, bool $includeVendor): void
 {
+    $directories = new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS);
     $files = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+        new RecursiveCallbackFilterIterator(
+            $directories,
+            static fn (SplFileInfo $file): bool =>
+                $includeVendor || $file->getFilename() !== 'vendor' || !$file->isDir(),
+        ),
     );
     $paths = [];
     foreach ($files as $file) {
         if (!$file->isLink() && $file->isFile() && $file->getExtension() === 'php') {
-            $key = str_replace(DIRECTORY_SEPARATOR, '/', $files->getSubIterator()->getSubPathname());
+            $relativePath = $files->getSubIterator()->getInnerIterator()->getSubPathname();
+            $key = str_replace(DIRECTORY_SEPARATOR, '/', $relativePath);
             $paths[$key] = $file->getPathname();
         }
     }
@@ -69,16 +75,22 @@ function outputDirectory(Parser $parser, string $path): void
 }
 
 try {
-    if ($argc !== 2) {
-        throw new InvalidArgumentException('usage: ast-php FILE|DIR');
+    $args = array_slice($argv, 1);
+    $flag = array_search('--include-vendor', $args, true);
+    $includeVendor = $flag !== false;
+    if ($includeVendor) {
+        unset($args[$flag]);
+    }
+    if (count($args) !== 1 || in_array('--include-vendor', $args, true)) {
+        throw new InvalidArgumentException('usage: ast-php [--include-vendor] FILE|DIR');
     }
 
     require __DIR__ . '/vendor/autoload.php';
 
-    $path = $argv[1];
+    $path = reset($args);
     $parser = (new ParserFactory())->createForHostVersion();
     if (is_dir($path)) {
-        outputDirectory($parser, $path);
+        outputDirectory($parser, $path, $includeVendor);
     } else {
         echo encodeJson(parseFile($parser, $path)), PHP_EOL;
     }
