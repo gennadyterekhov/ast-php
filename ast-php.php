@@ -20,20 +20,52 @@ function parseFile(Parser $parser, string $path): ?array
     }
 }
 
-function parseDirectory(Parser $parser, string $path): object
+function encodeJson(mixed $value): string
+{
+    return json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+}
+
+function writeJson($stream, string $json): void
+{
+    if (fwrite($stream, $json) !== strlen($json)) {
+        throw new RuntimeException('Cannot write directory JSON');
+    }
+}
+
+function outputDirectory(Parser $parser, string $path): void
 {
     $files = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
     );
-    $trees = [];
+    $paths = [];
     foreach ($files as $file) {
         if (!$file->isLink() && $file->isFile() && $file->getExtension() === 'php') {
             $key = str_replace(DIRECTORY_SEPARATOR, '/', $files->getSubIterator()->getSubPathname());
-            $trees[$key] = parseFile($parser, $file->getPathname());
+            $paths[$key] = $file->getPathname();
         }
     }
-    ksort($trees, SORT_STRING);
-    return (object) $trees;
+    ksort($paths, SORT_STRING);
+
+    // Keep stdout empty until every file has been parsed and encoded.
+    $output = tmpfile();
+    if ($output === false) {
+        throw new RuntimeException('Cannot create temporary file for directory JSON');
+    }
+    try {
+        writeJson($output, '{');
+        $separator = '';
+        foreach ($paths as $key => $file) {
+            writeJson($output, $separator . encodeJson($key) . ':');
+            writeJson($output, encodeJson(parseFile($parser, $file)));
+            $separator = ',';
+        }
+        writeJson($output, '}' . PHP_EOL);
+        if (!rewind($output) || stream_copy_to_stream($output, STDOUT) === false) {
+            throw new RuntimeException('Cannot send directory JSON to stdout');
+        }
+    } finally {
+        fclose($output);
+    }
 }
 
 try {
@@ -45,8 +77,11 @@ try {
 
     $path = $argv[1];
     $parser = (new ParserFactory())->createForHostVersion();
-    $tree = is_dir($path) ? parseDirectory($parser, $path) : parseFile($parser, $path);
-    echo json_encode($tree, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION), PHP_EOL;
+    if (is_dir($path)) {
+        outputDirectory($parser, $path);
+    } else {
+        echo encodeJson(parseFile($parser, $path)), PHP_EOL;
+    }
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);
     exit(2);
