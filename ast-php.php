@@ -54,7 +54,7 @@ function outputDirectory(Parser $parser, string $path, bool $includeVendor): voi
     outputFiles($parser, $paths);
 }
 
-function outputFiles(Parser $parser, array $paths): void
+function outputFiles(Parser $parser, array $paths, bool $withDiagnostics = false): void
 {
     // Keep stdout empty until every file has been parsed and encoded.
     $output = tmpfile();
@@ -62,14 +62,27 @@ function outputFiles(Parser $parser, array $paths): void
         throw new RuntimeException('Cannot create temporary file for directory JSON');
     }
     try {
-        writeJson($output, '{');
+        writeJson($output, $withDiagnostics ? '{"trees":{' : '{');
         $separator = '';
+        $errors = [];
         foreach ($paths as $key => $file) {
+            try {
+                $tree = parseFile($parser, $file);
+            } catch (RuntimeException $error) {
+                if (!$withDiagnostics) {
+                    throw $error;
+                }
+                $cause = $error->getPrevious();
+                $errors[$key] = [$cause instanceof PhpParser\Error
+                    ? sprintf('%s:%d: %s', $file, $cause->getStartLine(), $cause->getRawMessage())
+                    : "$file: could not read source file"];
+                continue;
+            }
             writeJson($output, $separator . encodeJson($key) . ':');
-            writeJson($output, encodeJson(parseFile($parser, $file)));
+            writeJson($output, encodeJson($tree));
             $separator = ',';
         }
-        writeJson($output, '}' . PHP_EOL);
+        writeJson($output, $withDiagnostics ? '},"errors":' . encodeJson((object) $errors) . '}' . PHP_EOL : '}' . PHP_EOL);
         if (!rewind($output) || stream_copy_to_stream($output, STDOUT) === false) {
             throw new RuntimeException('Cannot send directory JSON to stdout');
         }
@@ -80,10 +93,10 @@ function outputFiles(Parser $parser, array $paths): void
 
 try {
     $args = array_slice($argv, 1);
-    if ($args === ['--files-from-stdin']) {
+    if ($args === ['--files-from-stdin'] || $args === ['--project-files']) {
         require __DIR__ . '/vendor/autoload.php';
         $files = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-        outputFiles((new ParserFactory())->createForHostVersion(), array_combine($files, $files));
+        outputFiles((new ParserFactory())->createForHostVersion(), array_combine($files, $files), $args[0] === '--project-files');
         exit(0);
     }
     $flag = array_search('--include-vendor', $args, true);
