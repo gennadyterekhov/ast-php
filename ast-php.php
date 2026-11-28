@@ -22,7 +22,8 @@ function parseFile(Parser $parser, string $path): ?array
 
 function encodeJson(mixed $value): string
 {
-    return json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+    // PHP literals can contain arbitrary bytes even in UTF-8 source files.
+    return json_encode($value, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 function writeJson($stream, string $json): void
@@ -78,7 +79,7 @@ function outputFiles(Parser $parser, array $paths, bool $withDiagnostics = false
                     : "$file: could not read source file"];
                 continue;
             }
-            writeJson($output, $separator . encodeJson($key) . ':');
+            writeJson($output, $separator . json_encode($key, JSON_THROW_ON_ERROR) . ':');
             writeJson($output, encodeJson($tree));
             $separator = ',';
         }
