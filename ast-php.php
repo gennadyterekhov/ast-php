@@ -33,7 +33,7 @@ function writeJson($stream, string $json): void
     }
 }
 
-function outputDirectory(Parser $parser, string $path, bool $includeVendor): void
+function directoryFiles(string $path, bool $includeVendor): array
 {
     $directories = new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS);
     $files = new RecursiveIteratorIterator(
@@ -52,7 +52,7 @@ function outputDirectory(Parser $parser, string $path, bool $includeVendor): voi
         }
     }
     ksort($paths, SORT_STRING);
-    outputFiles($parser, $paths);
+    return $paths;
 }
 
 function outputFiles(Parser $parser, array $paths, bool $withDiagnostics = false): void
@@ -83,7 +83,8 @@ function outputFiles(Parser $parser, array $paths, bool $withDiagnostics = false
             writeJson($output, encodeJson($tree));
             $separator = ',';
         }
-        writeJson($output, $withDiagnostics ? '},"errors":' . encodeJson((object) $errors) . '}' . PHP_EOL : '}' . PHP_EOL);
+        $end = $withDiagnostics ? '},"errors":' . encodeJson((object) $errors) . '}' : '}';
+        writeJson($output, $end . PHP_EOL);
         if (!rewind($output) || stream_copy_to_stream($output, STDOUT) === false) {
             throw new RuntimeException('Cannot send directory JSON to stdout');
         }
@@ -92,13 +93,14 @@ function outputFiles(Parser $parser, array $paths, bool $withDiagnostics = false
     }
 }
 
-try {
-    $args = array_slice($argv, 1);
+function run(array $args): void
+{
     if ($args === ['--files-from-stdin'] || $args === ['--project-files']) {
         require __DIR__ . '/vendor/autoload.php';
         $files = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
-        outputFiles((new ParserFactory())->createForHostVersion(), array_combine($files, $files), $args[0] === '--project-files');
-        exit(0);
+        $parser = (new ParserFactory())->createForHostVersion();
+        outputFiles($parser, array_combine($files, $files), $args[0] === '--project-files');
+        return;
     }
     $flag = array_search('--include-vendor', $args, true);
     $includeVendor = $flag !== false;
@@ -114,10 +116,14 @@ try {
     $path = reset($args);
     $parser = (new ParserFactory())->createForHostVersion();
     if (is_dir($path)) {
-        outputDirectory($parser, $path, $includeVendor);
+        outputFiles($parser, directoryFiles($path, $includeVendor));
     } else {
         echo encodeJson(parseFile($parser, $path)), PHP_EOL;
     }
+}
+
+try {
+    run(array_slice($argv, 1));
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL);
     exit(2);

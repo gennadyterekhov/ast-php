@@ -1,40 +1,27 @@
 # ast-php
 
-`ast-php` принимает путь к PHP-файлу или каталогу и выводит AST в JSON. При обходе каталога ключи JSON — пути относительно него. Подкаталоги `vendor` пропускаются по умолчанию. Флаг `--include-vendor` включает их в обход.
-
-Некорректные последовательности UTF-8 в строковых значениях AST заменяются на `U+FFFD`, чтобы вывод оставался валидным JSON.
-
-## Сборка исполняемого PHAR
-
-Выполните в каталоге `ast-php`:
+Export PHP syntax trees as JSON for [degra](https://github.com/gennadyterekhov/degra). The parser targets the PHP CLI's version.
 
 ```sh
 composer install --no-dev
-php -d phar.readonly=0 build-phar.php
+php ast-php.php /path/to/main.php
+php ast-php.php /path/to/project > ast.json
+php ast-php.php --include-vendor /path/to/project > ast-with-vendor.json
 ```
 
-Сборка создаёт исполняемый файл `dist/ast-php.phar` со всеми PHP-зависимостями внутри. Для запуска нужен PHP CLI с расширением Phar. Composer и отдельная папка `vendor` нужны только при сборке.
+A file produces a list of PHP AST statements. A directory produces an object keyed by slash-separated paths relative to that directory. The walk includes regular `.php` files and skips `vendor` subdirectories by default. Invalid UTF-8 in AST string values is replaced with U+FFFD.
+
+`--files-from-stdin` reads a JSON array of paths and returns a path-to-AST object. `--project-files` reads the same manifest and returns `trees` and per-file `errors`. Relative manifest paths are resolved from the working directory. Command errors go to stderr with exit code 2.
+
+## Executable PHAR
+
+With the Composer dependencies installed, build and run the archive:
 
 ```sh
+php -d phar.readonly=0 build-phar.php
 ./dist/ast-php.phar /path/to/project
 ```
 
-Чтобы вызывать команду из любой папки, установите её, например, в `~/.local/bin`:
+The archive bundles the Composer dependencies and requires PHP CLI with the Phar extension. To install it as `ast-php`, copy it to a directory on your `PATH` and retain its executable bit.
 
-```sh
-mkdir -p "$HOME/.local/bin"
-install -m 755 dist/ast-php.phar "$HOME/.local/bin/ast-php"
-export PATH="$HOME/.local/bin:$PATH"
-```
-
-После установки относительные пути разрешаются от текущего каталога:
-
-```sh
-cd /path/to/project
-ast-php ./src
-ast-php --include-vendor .
-```
-
-## Тесты
-
-После установки зависимостей выполните `python3 tests/test_invalid_utf8.py` из каталога `ast-php`.
+Run the UTF-8 regression test with `python3 tests/test_invalid_utf8.py`.
